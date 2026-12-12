@@ -1,0 +1,137 @@
+import {
+  Body, Equator, EquatorFromVector, Horizon, Illumination, MakeTime, Observer,
+  RotateVector, Rotation_EQJ_EQD, Vector,
+} from 'astronomy-engine';
+import starData from './data/stars.json';
+import starNames from './data/starnames.json';
+import constellationData from './data/constellations.json';
+
+export interface Location {
+  name: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  country?: string;
+  admin1?: string;
+}
+
+export interface SkyObject {
+  name: string;
+  type: 'star' | 'planet' | 'moon';
+  magnitude: number;
+  altitude: number;
+  azimuth: number;
+  x: number;
+  y: number;
+  color?: string;
+}
+
+export interface Sky {
+  objects: SkyObject[];
+  lines: string[];
+  sunAltitude: number;
+  date: Date;
+}
+
+const names: Record<string, string> = starNames;
+const planets = [Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus, Body.Neptune, Body.Moon];
+const rad = Math.PI / 180;
+
+export function localDate(timezone: string, now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find(part => part.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export function atTenPm(date: string, timezone: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Please choose a valid date.');
+  const [year, month, day] = date.split('-').map(Number);
+  const target = Date.UTC(year, month - 1, day, 22);
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  let timestamp = target;
+  for (let i = 0; i < 4; i++) {
+    const parts = formatter.formatToParts(new Date(timestamp));
+    const get = (type: string) => Number(parts.find(part => part.type === type)?.value);
+    const represented = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    const correction = target - represented;
+    if (correction === 0) return new Date(timestamp);
+    timestamp += correction;
+  }
+  throw new Error('Could not determine 10pm in this time zone on that date.');
+}
+
+export function project(azimuth: number, altitude: number): { x: number; y: number } {
+  const radius = (90 - altitude) / 90;
+  return { x: -radius * Math.sin(azimuth * rad), y: -radius * Math.cos(azimuth * rad) };
+}
+
+export function calculateSky(location: Location, dateString: string): Sky {
+  const date = atTenPm(dateString, location.timezone);
+  const observer = new Observer(location.latitude, location.longitude, 0);
+  const rotation = Rotation_EQJ_EQD(date);
+  const time = MakeTime(date);
+
+  function starPosition(raDegrees: number, decDegrees: number) {
+    const ra = raDegrees * rad;
+    const dec = decDegrees * rad;
+    const vector = new Vector(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec), time);
+    const equatorial = EquatorFromVector(RotateVector(rotation, vector));
+    return Horizon(date, observer, equatorial.ra, equatorial.dec);
+  }
+
+  const objects: SkyObject[] = [];
+  for (const star of starData.features) {
+    const [ra, dec] = star.geometry.coordinates;
+    const horizontal = starPosition(ra, dec);
+    if (horizontal.altitude <= 0 || star.properties.mag >= 4) continue;
+    const bv = Number(star.properties.bv);
+    objects.push({
+      name: names[String(star.id)] || `HIP ${star.id}`,
+      type: 'star', magnitude: star.properties.mag,
+      altitude: horizontal.altitude, azimuth: horizontal.azimuth,
+      ...project(horizontal.azimuth, horizontal.altitude),
+      color: bv < 0.15 ? '#cbdcff' : bv > 1.1 ? '#ffd5a1' : '#f8eed5',
+    });
+  }
+  for (const body of planets) {
+    const magnitude = Illumination(body, date).mag;
+    const eq = Equator(body, date, observer, true, true);
+    const horizontal = Horizon(date, observer, eq.ra, eq.dec);
+    if (horizontal.altitude <= 0 || magnitude >= 4) continue;
+    objects.push({
+      name: body, type: body === Body.Moon ? 'moon' : 'planet', magnitude,
+      altitude: horizontal.altitude, azimuth: horizontal.azimuth,
+      ...project(horizontal.azimuth, horizontal.altitude),
+    });
+  }
+
+  const lines: string[] = [];
+  for (const constellation of constellationData.features) {
+    for (const line of constellation.geometry.coordinates) {
+      for (let i = 1; i < line.length; i++) {
+        const [ra1, dec1] = line[i - 1];
+        const [ra2, dec2] = line[i];
+        const deltaRa = ((ra2 - ra1 + 540) % 360) - 180;
+        let previous: { x: number; y: number } | undefined;
+        for (let step = 0; step <= 8; step++) {
+          const fraction = step / 8;
+          const position = starPosition(ra1 + deltaRa * fraction, dec1 + (dec2 - dec1) * fraction);
+          if (position.altitude > 0) {
+            const point = project(position.azimuth, position.altitude);
+            if (previous) lines.push(`M ${previous.x} ${previous.y} L ${point.x} ${point.y}`);
+            previous = point;
+          } else {
+            previous = undefined;
+          }
+        }
+      }
+    }
+  }
+  const sun = Equator(Body.Sun, date, observer, true, true);
+  return { objects, lines, sunAltitude: Horizon(date, observer, sun.ra, sun.dec).altitude, date };
+}
