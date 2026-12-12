@@ -7,14 +7,14 @@ if (!app) throw new Error('App container not found.');
 app.innerHTML = `
   <div class="shell">
     <header class="topbar">
-      <a class="brand" href="./" aria-label="After Dark home"><span class="brand-mark">✳</span><span>after dark<span class="brand-dot">.</span></span></a>
+      <a class="brand" href="./" aria-label="Astro Buddy home"><span class="brand-mark" aria-hidden="true">🌛</span><span>Astro Buddy</span></a>
       <div class="top-note"><span class="live-dot"></span> A LITTLE CLOSER TO THE COSMOS</div>
     </header>
     <main>
       <section class="intro">
         <div><p class="eyebrow"><span>✦</span> YOUR PERSONAL SKY GUIDE</p>
         <h1>Look up<span class="heading-dot">.</span> <em>There's more<br class="desktop-break"> above you.</em></h1>
-        <p class="intro-copy">A little map of the big sky, made just for wherever you are.</p></div>
+        <p class="intro-copy">Wherever you go, there you are!</p></div>
         <div class="intro-ornament" aria-hidden="true">✳</div>
       </section>
       <section class="workspace" aria-label="Night sky explorer">
@@ -51,7 +51,7 @@ app.innerHTML = `
       <section class="below"><div><span class="below-icon">✳</span><p>MADE FOR CURIOUS MINDS <span> / </span> AND CLEAR NIGHTS</p></div><p id="sky-note">A little perspective, from right where you are.</p></section>
       <p class="method">An overhead view: the edge is the horizon, and the center is directly above you. Objects brighter than magnitude 4 are shown above the horizon; visibility depends on weather, light pollution, and twilight. Constellation lines may connect fainter stars not shown. Star positions use J2000 catalogue coordinates without proper motion. City search by <a href="https://open-meteo.com/">Open-Meteo</a>; star and constellation data by <a href="https://github.com/ofrohn/d3-celestial">D3-Celestial</a>; calculations by <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine</a>.</p>
     </main>
-    <footer><span>AFTER DARK <span class="brand-dot">✳</span></span><span>A SMALL GUIDE TO A VERY BIG UNIVERSE</span><span>KEEP LOOKING UP ↑</span></footer>
+    <footer><span>Astro Buddy <span class="brand-dot">✳</span></span><span>A SMALL GUIDE TO A VERY BIG UNIVERSE</span><span>KEEP LOOKING UP ↑</span></footer>
   </div>`;
 
 function get<T extends Element>(selector: string): T {
