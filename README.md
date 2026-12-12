@@ -18,7 +18,7 @@ npm run build -- --base=./
 
 The ZIP contains the static site at its root. Extract it and serve those files with any static web server; no Node.js runtime is needed to run the built site. Location search still requires an internet connection.
 
-The `main` branch deploys to [GitHub Pages](https://midlevels.github.io/after-dark/) through the workflow in `.github/workflows/deploy.yml`. The default production build uses `/after-dark/` as its base path.
+The `main` branch deploys to [GitHub Pages](https://midlevels.github.io/astro-buddy/) through the workflow in `.github/workflows/deploy.yml`. The default production build uses `/astro-buddy/` as its base path.
 
 The time-lapse toggle slews the sky smoothly from 9:00 pm through midnight over 15 seconds, then returns to the normal 10:00 pm view.
 

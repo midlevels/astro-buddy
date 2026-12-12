@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig(({ mode }) => ({
-  base: mode === 'production' ? '/after-dark/' : '/',
+  base: mode === 'production' ? '/astro-buddy/' : '/',
 }));
