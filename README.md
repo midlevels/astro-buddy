@@ -1,4 +1,4 @@
-# After Dark
+# Astro Buddy
 
 A TypeScript night-sky guide. Search for a town or city and choose a result to see the sky above it at 10:00 pm on the selected local date. The date defaults to today in the selected location's time zone.
 
@@ -7,9 +7,18 @@ npm install
 npm run dev
 ```
 
-Run `npm run build` to type-check and create a production build, and `npm test` for the calculation tests.
+Run `npm test` for the calculation tests. `npm run build` type-checks the project and creates a production build in `dist/`.
 
-The `main` branch deploys to [GitHub Pages](https://midlevels.github.io/after-dark/) through the workflow in `.github/workflows/deploy.yml`. The production build uses `/after-dark/` as its base path.
+To create a portable build ZIP that can be hosted from any URL path:
+
+```sh
+npm run build -- --base=./
+(cd dist && zip -r ../astro-buddy-build.zip .)
+```
+
+The ZIP contains the static site at its root. Extract it and serve those files with any static web server; no Node.js runtime is needed to run the built site. Location search still requires an internet connection.
+
+The `main` branch deploys to [GitHub Pages](https://midlevels.github.io/after-dark/) through the workflow in `.github/workflows/deploy.yml`. The default production build uses `/after-dark/` as its base path.
 
 The time-lapse toggle slews the sky smoothly from 9:00 pm through midnight over 15 seconds, then returns to the normal 10:00 pm view.
 
