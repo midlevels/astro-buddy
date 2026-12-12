@@ -3,13 +3,15 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints: ['src/sky.ts'], bundle: true, platform: 'node', format: 'esm', write: false });
-const { atTenPm, localDate, project, calculateSky } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
+const { atTenPm, atLocalMinutes, localDate, project, calculateSky, lightPollutionMagnitudeLimit } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 
 test('10pm is resolved in the selected timezone, including daylight saving and date boundaries', () => {
   assert.equal(atTenPm('2026-01-15', 'Europe/London').toISOString(), '2026-01-15T22:00:00.000Z');
   assert.equal(atTenPm('2026-07-15', 'Europe/London').toISOString(), '2026-07-15T21:00:00.000Z');
   assert.equal(atTenPm('2026-07-15', 'America/New_York').toISOString(), '2026-07-16T02:00:00.000Z');
   assert.equal(atTenPm('2026-01-15', 'Asia/Kathmandu').toISOString(), '2026-01-15T16:15:00.000Z');
+  assert.equal(atLocalMinutes('2026-01-15', 'Europe/London', 21 * 60).toISOString(), '2026-01-15T21:00:00.000Z');
+  assert.equal(atLocalMinutes('2026-01-15', 'Europe/London', 24 * 60).toISOString(), '2026-01-16T00:00:00.000Z');
   assert.equal(localDate('Pacific/Auckland', new Date('2026-01-01T12:00:00Z')), '2026-01-02');
 });
 
@@ -27,4 +29,15 @@ test('sky only contains above-horizon objects strictly brighter than magnitude 4
   assert.ok(sky.objects.every(object => object.magnitude < 4 && object.altitude > 0));
   assert.ok(sky.objects.every(object => Math.hypot(object.x, object.y) <= 1));
   assert.ok(sky.lines.length > 0);
+  assert.ok(sky.constellations.some(constellation => constellation.name === 'Andromeda'));
+});
+
+test('light pollution lowers the star visibility limit for populated locations', () => {
+  const london = { name: 'London', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
+  const limit = lightPollutionMagnitudeLimit(london);
+  const clearSky = calculateSky(london, '2026-01-15');
+  const pollutedSky = calculateSky(london, '2026-01-15', true);
+  assert.ok(limit < 4);
+  assert.ok(pollutedSky.objects.length < clearSky.objects.length);
+  assert.ok(pollutedSky.objects.filter(object => object.type === 'star').every(object => object.magnitude < limit));
 });

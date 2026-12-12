@@ -1,5 +1,5 @@
 import './style.css';
-import { calculateSky, localDate, type Location, type SkyObject } from './sky';
+import { calculateSky, lightPollutionMagnitudeLimit, localDate, type Location, type SkyObject } from './sky';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('App container not found.');
@@ -32,9 +32,11 @@ app.innerHTML = `
           <div class="divider"></div>
           <label for="date">PICK A NIGHT</label>
           <div class="date-wrap"><input id="date" type="date" required aria-label="Choose a date"></div>
-          <div class="time-note"><span>◷</span><span>Showing the sky at <strong>10:00 PM</strong> local time</span></div>
+          <div class="time-note"><span>◷</span><span>Showing the sky at <strong id="display-time">10:00 PM</strong> local time</span></div>
           <div class="divider"></div>
           <div class="view-head"><div><span class="field-label">CONSTELLATION VIEW</span><p>Connect the dots</p></div><label class="switch"><input id="constellations" type="checkbox" aria-label="Show constellation lines"><span class="slider"></span></label></div>
+          <div class="view-head light-pollution-toggle"><div><span class="field-label">ACCOUNT FOR LIGHT POLLUTION</span><p>Estimate local sky brightness</p></div><label class="switch"><input id="light-pollution" type="checkbox" aria-label="Account for light pollution"><span class="slider"></span></label></div>
+          <div class="view-head time-lapse-toggle"><div><span class="field-label">SHOW TIME LAPSE SLEWING (9P–12P)</span><p>Watch the sky move</p></div><label class="switch"><input id="time-lapse" type="checkbox" aria-label="Show time lapse slewing from 9pm to midnight"><span class="slider"></span></label></div>
           <div class="sidebar-bottom"><span>✧</span><p>Good things happen<br><em>when you look up.</em></p></div>
         </aside>
         <div class="chart-panel">
@@ -43,7 +45,7 @@ app.innerHTML = `
             <svg id="sky-chart" viewBox="0 0 640 640" role="img" aria-label="Overhead sky map. North is at the top and east is on the left."></svg>
             <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
           </div>
-          <div class="chart-footer"><div class="legend"><span><i class="legend-star"></i> Star</span><span><i class="legend-planet"></i> Planet</span><span><i class="legend-moon"></i> Moon</span></div><p><span>✧</span> Hover or focus on a star to discover it</p></div>
+          <div class="chart-footer"><div class="legend"><span><i class="legend-star"></i> Star</span><span><i class="legend-planet"></i> Planet</span><span><i class="legend-moon"></i> Moon</span></div><p><span>✧</span> Hover or focus on a star or constellation to discover it</p></div>
         </div>
       </section>
       <section class="below"><div><span class="below-icon">✳</span><p>MADE FOR CURIOUS MINDS <span> / </span> AND CLEAR NIGHTS</p></div><p id="sky-note">A little perspective, from right where you are.</p></section>
@@ -65,8 +67,17 @@ const search = get<HTMLInputElement>('#city');
 const searchStatus = get<HTMLDivElement>('#search-status');
 const results = get<HTMLDivElement>('#results');
 const constellationToggle = get<HTMLInputElement>('#constellations');
-let location: Location = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London' };
+const lightPollutionToggle = get<HTMLInputElement>('#light-pollution');
+const timeLapseToggle = get<HTMLInputElement>('#time-lapse');
+const chartArea = get<HTMLDivElement>('.chart-area');
+let location: Location = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
 let searchController: AbortController | undefined;
+let timeLapseFrame: number | undefined;
+let timeLapseRun = 0;
+let displayedMinutes = 22 * 60;
+const timeLapseStart = 21 * 60;
+const timeLapseEnd = 24 * 60;
+const timeLapseDuration = 15_000;
 
 const ns = 'http://www.w3.org/2000/svg';
 function svgElement<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
@@ -90,19 +101,39 @@ function describe(object: SkyObject) {
   return `${object.name} · magnitude ${magnitude} · ${Math.round(object.altitude)}° above horizon`;
 }
 
-function render() {
+function showTooltip(text: string, left: number, top: number) {
+  tooltip.textContent = text;
+  tooltip.hidden = false;
+  tooltip.style.left = `${left}%`;
+  tooltip.style.top = `${top}%`;
+}
+
+function showPointerTooltip(text: string, event: PointerEvent) {
+  const bounds = chartArea.getBoundingClientRect();
+  showTooltip(text,
+    Math.max(0, Math.min(100, (event.clientX - bounds.left) / bounds.width * 100)),
+    Math.max(0, Math.min(100, (event.clientY - bounds.top) / bounds.height * 100)));
+}
+
+function render(localMinutes = 22 * 60) {
   if (!dateInput.value) return;
-  const sky = calculateSky(location, dateInput.value);
+  displayedMinutes = localMinutes;
+  const sky = calculateSky(location, dateInput.value, lightPollutionToggle.checked, localMinutes);
   get('#location-name').textContent = locationLabel(location);
   get('#coordinates').textContent = `${coordinate(location.latitude, 'N', 'S')}  /  ${coordinate(location.longitude, 'E', 'W')}`;
   get('#chart-title').textContent = `Above ${location.name}`;
   const formattedDate = new Intl.DateTimeFormat('en', { timeZone: location.timezone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(sky.date);
-  get('#chart-subtitle').textContent = `${formattedDate}  ·  10:00 PM  ·  ${location.timezone.replaceAll('_', ' ')}`;
-  get('#sky-note').textContent = sky.sunAltitude > 0
+  const formattedTime = new Intl.DateTimeFormat('en', { timeZone: location.timezone, hour: 'numeric', minute: '2-digit' }).format(sky.date);
+  get('#chart-subtitle').textContent = `${formattedDate}  ·  ${formattedTime}  ·  ${location.timezone.replaceAll('_', ' ')}`;
+  get('#display-time').textContent = formattedTime;
+  const skyNote = sky.sunAltitude > 0
     ? 'The Sun is still above the horizon at 10pm here, so stars may not be visible.'
     : sky.sunAltitude > -18
       ? 'Twilight at 10pm may make some stars harder to see.'
       : 'A little perspective, from right where you are.';
+  get('#sky-note').textContent = lightPollutionToggle.checked
+    ? `${skyNote} Estimated light pollution hides stars dimmer than magnitude ${lightPollutionMagnitudeLimit(location).toFixed(1)}.`
+    : skyNote;
 
   svg.replaceChildren();
   tooltip.hidden = true;
@@ -124,10 +155,37 @@ function render() {
   svgText(svg, 'ZENITH', { x: 329, y: 316, class: 'zenith-label' });
   svg.append(svgElement('circle', { cx: center, cy: center, r: 2, fill: '#9eb3bd', opacity: '.5' }));
   if (constellationToggle.checked) {
-    const group = svgElement('g', { transform: `translate(${center} ${center}) scale(${radius})`, fill: 'none', stroke: '#95b3c4', 'stroke-width': '.0017', 'stroke-opacity': '.42' });
-    const path = svgElement('path', { d: sky.lines.join(' ') });
-    group.append(path);
-    svg.append(group);
+    for (const constellation of sky.constellations) {
+      const group = svgElement('g', {
+        transform: `translate(${center} ${center}) scale(${radius})`,
+        fill: 'none',
+        class: 'constellation-line',
+        tabindex: 0,
+        role: 'img',
+        'aria-label': `${constellation.name} constellation`,
+      });
+      const title = svgElement('title');
+      title.textContent = `${constellation.name} constellation`;
+      const path = svgElement('path', {
+        d: constellation.lines.join(' '),
+        stroke: '#a6c1cd',
+        'stroke-width': '.0022',
+        'stroke-opacity': '.58',
+      });
+      const hitPath = svgElement('path', {
+        d: constellation.lines.join(' '),
+        stroke: '#ffffff',
+        'stroke-width': '.018',
+        'stroke-opacity': '0',
+        'pointer-events': 'stroke',
+      });
+      group.append(title, path, hitPath);
+      group.addEventListener('pointerenter', event => showPointerTooltip(`${constellation.name} constellation`, event));
+      group.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+      group.addEventListener('focus', () => showTooltip(`${constellation.name} constellation`, 50, 50));
+      group.addEventListener('blur', () => { tooltip.hidden = true; });
+      svg.append(group);
+    }
   }
   for (const object of sky.objects) {
     const x = center + object.x * radius, y = center + object.y * radius;
@@ -141,10 +199,7 @@ function render() {
     group.append(svgElement('circle', { cx: x, cy: y, r: 9, fill: 'transparent' }));
     if (object.type !== 'star') svgText(group, object.name, { x: x + 10, y: y - 8, class: 'object-label' });
     const show = () => {
-      tooltip.textContent = describe(object);
-      tooltip.hidden = false;
-      tooltip.style.left = `${x / 640 * 100}%`;
-      tooltip.style.top = `${y / 640 * 100}%`;
+      showTooltip(describe(object), x / 640 * 100, y / 640 * 100);
     };
     group.addEventListener('pointerenter', show);
     group.addEventListener('pointerleave', () => { tooltip.hidden = true; });
@@ -154,11 +209,48 @@ function render() {
   }
 }
 
+function stopTimeLapse() {
+  if (timeLapseFrame !== undefined) cancelAnimationFrame(timeLapseFrame);
+  timeLapseFrame = undefined;
+  timeLapseRun++;
+}
+
+function startTimeLapse() {
+  stopTimeLapse();
+  const run = timeLapseRun;
+  const startedAt = performance.now();
+  render(timeLapseStart);
+  const animate = (now: number) => {
+    if (run !== timeLapseRun) return;
+    const progress = Math.min(1, (now - startedAt) / timeLapseDuration);
+    const smoothProgress = progress * progress * (3 - 2 * progress);
+    render(Math.round(timeLapseStart + (timeLapseEnd - timeLapseStart) * smoothProgress));
+    if (progress < 1) {
+      timeLapseFrame = requestAnimationFrame(animate);
+    } else {
+      timeLapseFrame = undefined;
+      timeLapseToggle.checked = false;
+      render();
+    }
+  };
+  timeLapseFrame = requestAnimationFrame(animate);
+}
+
 dateInput.value = localDate(location.timezone);
 dateInput.addEventListener('change', () => {
+  stopTimeLapse();
+  timeLapseToggle.checked = false;
   try { render(); } catch (error) { searchStatus.textContent = error instanceof Error ? error.message : 'Unable to calculate the sky.'; }
 });
-constellationToggle.addEventListener('change', render);
+constellationToggle.addEventListener('change', () => render(displayedMinutes));
+lightPollutionToggle.addEventListener('change', () => render(displayedMinutes));
+timeLapseToggle.addEventListener('change', () => {
+  if (timeLapseToggle.checked) startTimeLapse();
+  else {
+    stopTimeLapse();
+    render();
+  }
+});
 get<HTMLFormElement>('#search-form').addEventListener('submit', async event => {
   event.preventDefault();
   const query = search.value.trim();
@@ -181,6 +273,8 @@ get<HTMLFormElement>('#search-form').addEventListener('submit', async event => {
       button.className = 'result';
       button.textContent = locationLabel(place);
       button.addEventListener('click', () => {
+        stopTimeLapse();
+        timeLapseToggle.checked = false;
         location = place;
         dateInput.value = localDate(location.timezone);
         results.replaceChildren();

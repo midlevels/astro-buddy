@@ -13,6 +13,7 @@ export interface Location {
   timezone: string;
   country?: string;
   admin1?: string;
+  population?: number;
 }
 
 export interface SkyObject {
@@ -29,13 +30,40 @@ export interface SkyObject {
 export interface Sky {
   objects: SkyObject[];
   lines: string[];
+  constellations: Constellation[];
   sunAltitude: number;
   date: Date;
+}
+
+export interface Constellation {
+  name: string;
+  lines: string[];
 }
 
 const names: Record<string, string> = starNames;
 const planets = [Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus, Body.Neptune, Body.Moon];
 const rad = Math.PI / 180;
+const constellationNames: Record<string, string> = {
+  And: 'Andromeda', Ant: 'Antlia', Aps: 'Apus', Aqr: 'Aquarius', Aql: 'Aquila',
+  Ara: 'Ara', Ari: 'Aries', Aur: 'Auriga', Boo: 'Boötes', Cae: 'Caelum',
+  Cam: 'Camelopardalis', Cnc: 'Cancer', CVn: 'Canes Venatici', CMa: 'Canis Major',
+  CMi: 'Canis Minor', Cap: 'Capricornus', Car: 'Carina', Cas: 'Cassiopeia',
+  Cen: 'Centaurus', Cep: 'Cepheus', Cet: 'Cetus', Cha: 'Chamaeleon', Cir: 'Circinus',
+  Col: 'Columba', Com: 'Coma Berenices', CrA: 'Corona Australis', CrB: 'Corona Borealis',
+  Crv: 'Corvus', Crt: 'Crater', Cru: 'Crux', Cyg: 'Cygnus', Del: 'Delphinus',
+  Dor: 'Dorado', Dra: 'Draco', Equ: 'Equuleus', Eri: 'Eridanus', For: 'Fornax',
+  Gem: 'Gemini', Gru: 'Grus', Her: 'Hercules', Hor: 'Horologium', Hya: 'Hydra',
+  Hyi: 'Hydrus', Ind: 'Indus', Lac: 'Lacerta', Leo: 'Leo', LMi: 'Leo Minor',
+  Lep: 'Lepus', Lib: 'Libra', Lup: 'Lupus', Lyn: 'Lynx', Lyr: 'Lyra', Men: 'Mensa',
+  Mic: 'Microscopium', Mon: 'Monoceros', Mus: 'Musca', Nor: 'Norma', Oct: 'Octans',
+  Oph: 'Ophiuchus', Ori: 'Orion', Pav: 'Pavo', Peg: 'Pegasus', Per: 'Perseus',
+  Phe: 'Phoenix', Pic: 'Pictor', Psc: 'Pisces', PsA: 'Piscis Austrinus', Pup: 'Puppis',
+  Pyx: 'Pyxis', Ret: 'Reticulum', Sge: 'Sagitta', Sgr: 'Sagittarius', Sco: 'Scorpius',
+  Scl: 'Sculptor', Sct: 'Scutum', Ser: 'Serpens', Sex: 'Sextans', Tau: 'Taurus',
+  Tel: 'Telescopium', Tri: 'Triangulum', TrA: 'Triangulum Australe', Tuc: 'Tucana',
+  UMa: 'Ursa Major', UMi: 'Ursa Minor', Vel: 'Vela', Vir: 'Virgo', Vol: 'Volans',
+  Vul: 'Vulpecula',
+};
 
 export function localDate(timezone: string, now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -46,9 +74,14 @@ export function localDate(timezone: string, now = new Date()): string {
 }
 
 export function atTenPm(date: string, timezone: string): Date {
+  return atLocalMinutes(date, timezone, 22 * 60);
+}
+
+export function atLocalMinutes(date: string, timezone: string, minutes: number): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Please choose a valid date.');
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 24 * 60) throw new Error('Please choose a valid local time.');
   const [year, month, day] = date.split('-').map(Number);
-  const target = Date.UTC(year, month - 1, day, 22);
+  const target = Date.UTC(year, month - 1, day, 0, minutes);
   const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -70,11 +103,18 @@ export function project(azimuth: number, altitude: number): { x: number; y: numb
   return { x: -radius * Math.sin(azimuth * rad), y: -radius * Math.cos(azimuth * rad) };
 }
 
-export function calculateSky(location: Location, dateString: string): Sky {
-  const date = atTenPm(dateString, location.timezone);
+export function lightPollutionMagnitudeLimit(location: Location): number {
+  if (!location.population || location.population <= 10_000) return 4;
+  const urbanity = Math.max(0, Math.min(1, (Math.log10(location.population) - 4) / 3));
+  return 4 - urbanity * 1.2;
+}
+
+export function calculateSky(location: Location, dateString: string, accountForLightPollution = false, localMinutes = 22 * 60): Sky {
+  const date = atLocalMinutes(dateString, location.timezone, localMinutes);
   const observer = new Observer(location.latitude, location.longitude, 0);
   const rotation = Rotation_EQJ_EQD(date);
   const time = MakeTime(date);
+  const starMagnitudeLimit = accountForLightPollution ? lightPollutionMagnitudeLimit(location) : 4;
 
   function starPosition(raDegrees: number, decDegrees: number) {
     const ra = raDegrees * rad;
@@ -88,7 +128,7 @@ export function calculateSky(location: Location, dateString: string): Sky {
   for (const star of starData.features) {
     const [ra, dec] = star.geometry.coordinates;
     const horizontal = starPosition(ra, dec);
-    if (horizontal.altitude <= 0 || star.properties.mag >= 4) continue;
+    if (horizontal.altitude <= 0 || star.properties.mag >= starMagnitudeLimit) continue;
     const bv = Number(star.properties.bv);
     objects.push({
       name: names[String(star.id)] || `HIP ${star.id}`,
@@ -111,7 +151,9 @@ export function calculateSky(location: Location, dateString: string): Sky {
   }
 
   const lines: string[] = [];
+  const constellations: Constellation[] = [];
   for (const constellation of constellationData.features) {
+    const constellationLines: string[] = [];
     for (const line of constellation.geometry.coordinates) {
       for (let i = 1; i < line.length; i++) {
         const [ra1, dec1] = line[i - 1];
@@ -123,7 +165,11 @@ export function calculateSky(location: Location, dateString: string): Sky {
           const position = starPosition(ra1 + deltaRa * fraction, dec1 + (dec2 - dec1) * fraction);
           if (position.altitude > 0) {
             const point = project(position.azimuth, position.altitude);
-            if (previous) lines.push(`M ${previous.x} ${previous.y} L ${point.x} ${point.y}`);
+            if (previous) {
+              const segment = `M ${previous.x} ${previous.y} L ${point.x} ${point.y}`;
+              lines.push(segment);
+              constellationLines.push(segment);
+            }
             previous = point;
           } else {
             previous = undefined;
@@ -131,7 +177,13 @@ export function calculateSky(location: Location, dateString: string): Sky {
         }
       }
     }
+    if (constellationLines.length) {
+      constellations.push({
+        name: constellationNames[String(constellation.id)] || String(constellation.id),
+        lines: constellationLines,
+      });
+    }
   }
   const sun = Equator(Body.Sun, date, observer, true, true);
-  return { objects, lines, sunAltitude: Horizon(date, observer, sun.ra, sun.dec).altitude, date };
+  return { objects, lines, constellations, sunAltitude: Horizon(date, observer, sun.ra, sun.dec).altitude, date };
 }
