@@ -1,5 +1,5 @@
 import './style.css';
-import { calculateSky, lightPollutionMagnitudeLimit, localDate, type Location, type SkyObject } from './sky';
+import { calculateSky, formatLightYearDistance, lightPollutionMagnitudeLimit, localDate, type Location, type SkyObject } from './sky';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('App container not found.');
@@ -102,7 +102,10 @@ function locationLabel(place: Location) {
 }
 function describe(object: SkyObject) {
   const magnitude = object.magnitude >= 3.995 ? '< 4' : object.magnitude.toFixed(2);
-  return `${object.name} · magnitude ${magnitude} · ${Math.round(object.altitude)}° above horizon`;
+  const distance = object.type === 'star' && object.distanceLightYears !== undefined
+    ? formatLightYearDistance(object.distanceLightYears)
+    : '';
+  return `${object.name} · magnitude ${magnitude} · ${Math.round(object.altitude)}° above horizon${distance}`;
 }
 
 function showTooltip(text: string, left: number, top: number) {

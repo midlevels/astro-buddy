@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints: ['src/sky.ts'], bundle: true, platform: 'node', format: 'esm', write: false });
-const { atTenPm, atLocalMinutes, localDate, project, calculateSky, lightPollutionMagnitudeLimit } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
+const { atTenPm, atLocalMinutes, localDate, project, calculateSky, formatLightYearDistance, lightPollutionMagnitudeLimit } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 
 test('10pm is resolved in the selected timezone, including daylight saving and date boundaries', () => {
   assert.equal(atTenPm('2026-01-15', 'Europe/London').toISOString(), '2026-01-15T22:00:00.000Z');
@@ -32,6 +32,16 @@ test('sky only contains above-horizon objects strictly brighter than magnitude 4
   assert.ok(sky.constellations.some(constellation => constellation.name === 'Andromeda'));
 });
 
+test('bright stars have one-decimal light-year distances in the tooltip format', () => {
+  const london = { name: 'London', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London' };
+  const sky = calculateSky(london, '2026-01-15');
+  const sirius = sky.objects.find(object => object.name === 'Sirius');
+
+  assert.ok(sirius?.distanceLightYears);
+  assert.equal(formatLightYearDistance(sirius.distanceLightYears), ' / 8.6 LY');
+  assert.equal(formatLightYearDistance(342_400_000), ' / 342.4M LY');
+});
+
 test('faint-object mode includes above-horizon objects strictly brighter than magnitude 6', () => {
   const london = { name: 'London', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
   const standardSky = calculateSky(london, '2026-01-15');
@@ -41,6 +51,7 @@ test('faint-object mode includes above-horizon objects strictly brighter than ma
   assert.ok(faintStars.length > 0);
   assert.ok(faintSky.objects.length > standardSky.objects.length);
   assert.ok(faintSky.objects.every(object => object.magnitude < 6 && object.altitude > 0));
+  assert.ok(faintStars.every(object => object.distanceLightYears === undefined));
 });
 
 test('light pollution lowers the star visibility limit for populated locations', () => {

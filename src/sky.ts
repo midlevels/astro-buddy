@@ -4,6 +4,7 @@ import {
 } from 'astronomy-engine';
 import starData from './data/stars.json';
 import faintStarData from './data/stars-faint.json';
+import starParallaxes from './data/star-parallaxes.json';
 import starNames from './data/starnames.json';
 import constellationData from './data/constellations.json';
 
@@ -25,6 +26,7 @@ export interface SkyObject {
   azimuth: number;
   x: number;
   y: number;
+  distanceLightYears?: number;
   color?: string;
 }
 
@@ -42,6 +44,7 @@ export interface Constellation {
 }
 
 const names: Record<string, string> = starNames;
+const parallaxes: Record<string, number> = starParallaxes;
 const planets = [Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus, Body.Neptune, Body.Moon];
 const allStars = [...starData.features, ...faintStarData.features];
 const rad = Math.PI / 180;
@@ -111,6 +114,12 @@ export function lightPollutionMagnitudeLimit(location: Location): number {
   return 4 - urbanity * 1.2;
 }
 
+export function formatLightYearDistance(distance: number): string {
+  return distance >= 1_000_000
+    ? ` / ${(distance / 1_000_000).toFixed(1)}M LY`
+    : ` / ${distance.toFixed(1)} LY`;
+}
+
 export function calculateSky(location: Location, dateString: string, accountForLightPollution = false, localMinutes = 22 * 60, showFaintObjects = false): Sky {
   const date = atLocalMinutes(dateString, location.timezone, localMinutes);
   const observer = new Observer(location.latitude, location.longitude, 0);
@@ -136,11 +145,13 @@ export function calculateSky(location: Location, dateString: string, accountForL
     const horizontal = starPosition(ra, dec);
     if (horizontal.altitude <= 0 || star.properties.mag >= starMagnitudeLimit) continue;
     const bv = Number(star.properties.bv);
+    const parallax = parallaxes[String(star.id)];
     objects.push({
       name: names[String(star.id)] || `HIP ${star.id}`,
       type: 'star', magnitude: star.properties.mag,
       altitude: horizontal.altitude, azimuth: horizontal.azimuth,
       ...project(horizontal.azimuth, horizontal.altitude),
+      ...(parallax > 0 ? { distanceLightYears: 1000 / parallax * 3.26156 } : {}),
       color: bv < 0.15 ? '#cbdcff' : bv > 1.1 ? '#ffd5a1' : '#f8eed5',
     });
   }
