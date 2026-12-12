@@ -36,7 +36,8 @@ app.innerHTML = `
           <div class="divider"></div>
           <div class="view-head"><div><span class="field-label">CONSTELLATION VIEW</span><p>Connect the dots</p></div><label class="switch"><input id="constellations" type="checkbox" aria-label="Show constellation lines"><span class="slider"></span></label></div>
           <div class="view-head light-pollution-toggle"><div><span class="field-label">ACCOUNT FOR LIGHT POLLUTION</span><p>Estimate local sky brightness</p></div><label class="switch"><input id="light-pollution" type="checkbox" aria-label="Account for light pollution"><span class="slider"></span></label></div>
-          <div class="view-head time-lapse-toggle"><div><span class="field-label">SHOW TIME LAPSE SLEWING (9P–12P)</span><p>Watch the sky move</p></div><label class="switch"><input id="time-lapse" type="checkbox" aria-label="Show time lapse slewing from 9pm to midnight"><span class="slider"></span></label></div>
+          <div class="view-head time-lapse-toggle"><div><span class="field-label">SHOW TIME LAPSE SLEWING (9P–12P)</span><p id="time-lapse-note">Watch the sky move</p></div><label class="switch"><input id="time-lapse" type="checkbox" aria-label="Show time lapse slewing from 9pm to midnight" aria-describedby="time-lapse-note"><span class="slider"></span></label></div>
+          <div class="view-head faint-stars-toggle"><div><span class="field-label">SHOW STARS WITH MAGNITUDES &lt; 6</span><p>Reveal fainter stars and objects</p></div><label class="switch"><input id="faint-stars" type="checkbox" aria-label="Show stars with magnitudes less than 6"><span class="slider"></span></label></div>
           <div class="sidebar-bottom"><span>✧</span><p>Good things happen<br><em>when you look up.</em></p></div>
         </aside>
         <div class="chart-panel">
@@ -49,7 +50,7 @@ app.innerHTML = `
         </div>
       </section>
       <section class="below"><div><span class="below-icon">✳</span><p>MADE FOR CURIOUS MINDS <span> / </span> AND CLEAR NIGHTS</p></div><p id="sky-note">A little perspective, from right where you are.</p></section>
-      <p class="method">An overhead view: the edge is the horizon, and the center is directly above you. Objects brighter than magnitude 4 are shown above the horizon; visibility depends on weather, light pollution, and twilight. Constellation lines may connect fainter stars not shown. Star positions use J2000 catalogue coordinates without proper motion. City search by <a href="https://open-meteo.com/">Open-Meteo</a>; star and constellation data by <a href="https://github.com/ofrohn/d3-celestial">D3-Celestial</a>; calculations by <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine</a>.</p>
+      <p class="method">An overhead view: the edge is the horizon, and the center is directly above you. Objects brighter than magnitude 4 are shown by default; the faint-star toggle extends the limit to magnitude 6, while the light-pollution view can impose a stricter star limit. Visibility also depends on weather and twilight. Constellation lines may connect fainter stars not shown. Star positions use J2000 catalogue coordinates without proper motion. City search by <a href="https://open-meteo.com/">Open-Meteo</a>; star and constellation data by <a href="https://github.com/ofrohn/d3-celestial">D3-Celestial</a>; calculations by <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine</a>.</p>
     </main>
     <footer><span>Astro Buddy <span class="brand-dot">✳</span></span><span>A SMALL GUIDE TO A VERY BIG UNIVERSE</span><span>KEEP LOOKING UP ↑</span></footer>
   </div>`;
@@ -69,6 +70,9 @@ const results = get<HTMLDivElement>('#results');
 const constellationToggle = get<HTMLInputElement>('#constellations');
 const lightPollutionToggle = get<HTMLInputElement>('#light-pollution');
 const timeLapseToggle = get<HTMLInputElement>('#time-lapse');
+const timeLapseRow = get<HTMLDivElement>('.time-lapse-toggle');
+const timeLapseNote = get<HTMLParagraphElement>('#time-lapse-note');
+const faintStarsToggle = get<HTMLInputElement>('#faint-stars');
 const chartArea = get<HTMLDivElement>('.chart-area');
 let location: Location = { name: 'London', admin1: 'England', country: 'United Kingdom', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
 let searchController: AbortController | undefined;
@@ -118,7 +122,7 @@ function showPointerTooltip(text: string, event: PointerEvent) {
 function render(localMinutes = 22 * 60) {
   if (!dateInput.value) return;
   displayedMinutes = localMinutes;
-  const sky = calculateSky(location, dateInput.value, lightPollutionToggle.checked, localMinutes);
+  const sky = calculateSky(location, dateInput.value, lightPollutionToggle.checked, localMinutes, faintStarsToggle.checked);
   get('#location-name').textContent = locationLabel(location);
   get('#coordinates').textContent = `${coordinate(location.latitude, 'N', 'S')}  /  ${coordinate(location.longitude, 'E', 'W')}`;
   get('#chart-title').textContent = `Above ${location.name}`;
@@ -244,6 +248,17 @@ dateInput.addEventListener('change', () => {
 });
 constellationToggle.addEventListener('change', () => render(displayedMinutes));
 lightPollutionToggle.addEventListener('change', () => render(displayedMinutes));
+faintStarsToggle.addEventListener('change', () => {
+  const showFaintStars = faintStarsToggle.checked;
+  timeLapseToggle.disabled = showFaintStars;
+  timeLapseRow.classList.toggle('is-disabled', showFaintStars);
+  timeLapseNote.textContent = showFaintStars ? 'Unavailable while showing faint stars' : 'Watch the sky move';
+  if (showFaintStars) {
+    stopTimeLapse();
+    timeLapseToggle.checked = false;
+  }
+  render();
+});
 timeLapseToggle.addEventListener('change', () => {
   if (timeLapseToggle.checked) startTimeLapse();
   else {

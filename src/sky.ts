@@ -3,6 +3,7 @@ import {
   RotateVector, Rotation_EQJ_EQD, Vector,
 } from 'astronomy-engine';
 import starData from './data/stars.json';
+import faintStarData from './data/stars-faint.json';
 import starNames from './data/starnames.json';
 import constellationData from './data/constellations.json';
 
@@ -42,6 +43,7 @@ export interface Constellation {
 
 const names: Record<string, string> = starNames;
 const planets = [Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus, Body.Neptune, Body.Moon];
+const allStars = [...starData.features, ...faintStarData.features];
 const rad = Math.PI / 180;
 const constellationNames: Record<string, string> = {
   And: 'Andromeda', Ant: 'Antlia', Aps: 'Apus', Aqr: 'Aquarius', Aql: 'Aquila',
@@ -109,12 +111,16 @@ export function lightPollutionMagnitudeLimit(location: Location): number {
   return 4 - urbanity * 1.2;
 }
 
-export function calculateSky(location: Location, dateString: string, accountForLightPollution = false, localMinutes = 22 * 60): Sky {
+export function calculateSky(location: Location, dateString: string, accountForLightPollution = false, localMinutes = 22 * 60, showFaintObjects = false): Sky {
   const date = atLocalMinutes(dateString, location.timezone, localMinutes);
   const observer = new Observer(location.latitude, location.longitude, 0);
   const rotation = Rotation_EQJ_EQD(date);
   const time = MakeTime(date);
-  const starMagnitudeLimit = accountForLightPollution ? lightPollutionMagnitudeLimit(location) : 4;
+  const magnitudeLimit = showFaintObjects ? 6 : 4;
+  const starMagnitudeLimit = accountForLightPollution
+    ? Math.min(magnitudeLimit, lightPollutionMagnitudeLimit(location))
+    : magnitudeLimit;
+  const stars = showFaintObjects ? allStars : starData.features;
 
   function starPosition(raDegrees: number, decDegrees: number) {
     const ra = raDegrees * rad;
@@ -125,7 +131,7 @@ export function calculateSky(location: Location, dateString: string, accountForL
   }
 
   const objects: SkyObject[] = [];
-  for (const star of starData.features) {
+  for (const star of stars) {
     const [ra, dec] = star.geometry.coordinates;
     const horizontal = starPosition(ra, dec);
     if (horizontal.altitude <= 0 || star.properties.mag >= starMagnitudeLimit) continue;
@@ -142,7 +148,7 @@ export function calculateSky(location: Location, dateString: string, accountForL
     const magnitude = Illumination(body, date).mag;
     const eq = Equator(body, date, observer, true, true);
     const horizontal = Horizon(date, observer, eq.ra, eq.dec);
-    if (horizontal.altitude <= 0 || magnitude >= 4) continue;
+    if (horizontal.altitude <= 0 || magnitude >= magnitudeLimit) continue;
     objects.push({
       name: body, type: body === Body.Moon ? 'moon' : 'planet', magnitude,
       altitude: horizontal.altitude, azimuth: horizontal.azimuth,

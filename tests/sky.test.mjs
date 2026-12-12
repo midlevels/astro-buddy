@@ -32,6 +32,17 @@ test('sky only contains above-horizon objects strictly brighter than magnitude 4
   assert.ok(sky.constellations.some(constellation => constellation.name === 'Andromeda'));
 });
 
+test('faint-object mode includes above-horizon objects strictly brighter than magnitude 6', () => {
+  const london = { name: 'London', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
+  const standardSky = calculateSky(london, '2026-01-15');
+  const faintSky = calculateSky(london, '2026-01-15', false, 22 * 60, true);
+  const faintStars = faintSky.objects.filter(object => object.type === 'star' && object.magnitude >= 4);
+
+  assert.ok(faintStars.length > 0);
+  assert.ok(faintSky.objects.length > standardSky.objects.length);
+  assert.ok(faintSky.objects.every(object => object.magnitude < 6 && object.altitude > 0));
+});
+
 test('light pollution lowers the star visibility limit for populated locations', () => {
   const london = { name: 'London', latitude: 51.50853, longitude: -0.12574, timezone: 'Europe/London', population: 8_982_000 };
   const limit = lightPollutionMagnitudeLimit(london);
@@ -40,4 +51,8 @@ test('light pollution lowers the star visibility limit for populated locations',
   assert.ok(limit < 4);
   assert.ok(pollutedSky.objects.length < clearSky.objects.length);
   assert.ok(pollutedSky.objects.filter(object => object.type === 'star').every(object => object.magnitude < limit));
+
+  const faintPollutedSky = calculateSky(london, '2026-01-15', true, 22 * 60, true);
+  assert.ok(faintPollutedSky.objects.filter(object => object.type === 'star').every(object => object.magnitude < limit));
+  assert.ok(faintPollutedSky.objects.filter(object => object.type !== 'star').every(object => object.magnitude < 6));
 });
